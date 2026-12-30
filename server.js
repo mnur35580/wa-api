@@ -330,7 +330,7 @@ app.post('/api/logout', apiKeyMiddleware, async (req, res) => {
 
 // Endpoint Kirim Teks
 app.post('/api/send', apiKeyMiddleware, async (req, res) => {
-    const { number, message, mentions, mentionAll } = req.body;
+    const { number, message, mentions, mentionAll, linkPreview } = req.body;
     if (!number || !message) return res.status(400).json({ error: 'Parameter number dan message wajib diisi!' });
 
     const formattedNumber = formatWhatsAppNumber(number);
@@ -350,6 +350,19 @@ app.post('/api/send', apiKeyMiddleware, async (req, res) => {
 
         mentionJids = [...new Set(mentionJids.map((jid) => jid.includes('@') ? jid : formatWhatsAppNumber(jid)))];
         if (mentionJids.length > 0) messageOptions.mentions = mentionJids;
+
+        if (linkPreview && typeof linkPreview === 'object' && typeof linkPreview['matched-text'] === 'string' && typeof linkPreview.title === 'string') {
+            const thumbnail = typeof linkPreview.jpegThumbnailBase64 === 'string' && linkPreview.jpegThumbnailBase64
+                ? Buffer.from(linkPreview.jpegThumbnailBase64, 'base64')
+                : undefined;
+            messageOptions.linkPreview = {
+                'canonical-url': typeof linkPreview['canonical-url'] === 'string' ? linkPreview['canonical-url'] : linkPreview['matched-text'],
+                'matched-text': linkPreview['matched-text'],
+                title: linkPreview.title,
+                description: typeof linkPreview.description === 'string' ? linkPreview.description : '',
+                ...(thumbnail && thumbnail.length > 0 ? { jpegThumbnail: thumbnail } : {})
+            };
+        }
 
         await req.sock.sendMessage(formattedNumber, messageOptions);
         await logMessageHistory(req.deviceId, formattedNumber, 'text', 'success');
