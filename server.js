@@ -330,13 +330,28 @@ app.post('/api/logout', apiKeyMiddleware, async (req, res) => {
 
 // Endpoint Kirim Teks
 app.post('/api/send', apiKeyMiddleware, async (req, res) => {
-    const { number, message } = req.body;
+    const { number, message, mentions, mentionAll } = req.body;
     if (!number || !message) return res.status(400).json({ error: 'Parameter number dan message wajib diisi!' });
 
     const formattedNumber = formatWhatsAppNumber(number);
 
     try {
-        await req.sock.sendMessage(formattedNumber, { text: message });
+        const messageOptions = { text: message };
+        let mentionJids = [];
+
+        if (mentionAll && formattedNumber.endsWith('@g.us')) {
+            const metadata = await req.sock.groupMetadata(formattedNumber);
+            mentionJids = (metadata.participants || [])
+                .flatMap((participant) => [participant.id, participant.phoneNumber])
+                .filter((jid) => typeof jid === 'string' && jid);
+        } else if (Array.isArray(mentions)) {
+            mentionJids = mentions.filter((jid) => typeof jid === 'string' && jid);
+        }
+
+        mentionJids = [...new Set(mentionJids.map((jid) => jid.includes('@') ? jid : formatWhatsAppNumber(jid)))];
+        if (mentionJids.length > 0) messageOptions.mentions = mentionJids;
+
+        await req.sock.sendMessage(formattedNumber, messageOptions);
         await logMessageHistory(req.deviceId, formattedNumber, 'text', 'success');
         res.json({ success: true, message: "Pesan teks berhasil dikirim!" });
     } catch (error) {
